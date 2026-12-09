@@ -60,6 +60,7 @@ export(addGenotypeProfile)
 export(addRef2GDS1KG)
 export(addStudy1Kg)
 export(ancestryInferencePCAKNN)
+export(ancestryInferenceSelPCAKNN)
 export(anchorId)
 export(batch)
 export(blockTypeId)
@@ -132,6 +133,8 @@ export(profileFileGeno)
 export(profileGenoSynthesis)
 export(pruningMethod)
 export(pruningProfile2)
+export(pruningSKFR)
+export(pruningSKFRcM)
 export(pruningSample)
 export(reference)
 export(runADMIXTURE)
@@ -282,6 +285,7 @@ importFrom(GenomicRanges,
 )
 importFrom(IRanges,IRanges)
 importFrom(MatrixGenerics,rowRanges)
+importFrom(Rcpp,sourceCpp)
 importFrom(Rsamtools,
   BamFile,
   PileupParam,
@@ -327,12 +331,14 @@ importFrom(gdsfmt,
   compression.gdsn,
   createfn.gds,
   delete.gdsn,
+  get.attr.gdsn,
   index.gdsn,
   ls.gdsn,
   objdesp.gdsn,
   openfn.gds,
   put.attr.gdsn,
   read.gdsn,
+  readex.gdsn,
   readmode.gdsn,
   sync.gds,
   write.gdsn
@@ -389,3 +395,4 @@ importFrom(utils,
   write.csv2,
   write.table
 )
+useDynLib(RAIDS, .registration = TRUE)

@@ -23,7 +23,7 @@ Authors@R: c(person("Pascal", "Belleau", email="pascal_belleau@hotmail.com",
     comment=c(ROR="https://ror.org/01cwqze88")))
 License: Apache License (>= 2)
 Encoding: UTF-8
-NeedsCompilation: no
+NeedsCompilation: yes
 VignetteBuilder: knitr
 Depends: R (>= 4.2.0),
     gdsfmt,
@@ -52,7 +52,9 @@ Imports: S4Vectors,
     VariantAnnotation,
     MatrixGenerics,
     ggplot2,
-    stringr
+    stringr,
+    Rcpp
+LinkingTo: Rcpp
 Suggests: testthat,
     knitr,
     rmarkdown,

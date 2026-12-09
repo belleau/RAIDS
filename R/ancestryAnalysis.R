@@ -406,8 +406,142 @@ pruningProfile2 <- function(pRAIDS) {
 #' @encoding UTF-8
 #' @export
 ancestryInferencePCAKNN <- function(pRAIDS=RAIDSparam()) {
+    return(ancestryInferencePCAKNNCore(pRAIDS=pRAIDS,
+                                       pruningFUN=pruningProfile2))
+}
 
-    pRAIDS <- profileGenoSynthesis(pRAIDS=pRAIDS)
+
+#' @title Run most steps leading to the ancestry inference call based on PCA
+#' and KNN on a specific profile, with the SNVs selected by SKFR
+#'
+#' @description This function does the same as
+#' \code{\link{ancestryInferencePCAKNN}}() but the SNVs used for the
+#' ancestry inference are selected with \code{\link{pruningSKFR}}() (sparse
+#' k-means with feature ranking) instead of \code{\link{pruningProfile2}}()
+#' (linkage disequilibrium pruning).
+#'
+#' @param pRAIDS a \code{RAIDSparam} an object with all the RAIDS
+#' parameters
+#'
+#' @param \dots arguments passed to \code{\link{pruningSKFR}}() (or
+#' \code{\link{pruningSKFRcM}}() when \code{pruneWinCM} is set), such as
+#' \code{mapCM}, \code{cmField}, \code{prefilter}, \code{k}, \code{s},
+#' \code{perBin} or \code{chunkSize}.
+#'
+#' @param pruneWinCM a single \code{numeric}, the window (in cM) of the
+#' light LD pruning. When set, the SNVs are selected with
+#' \code{\link{pruningSKFRcM}}() instead of \code{\link{pruningSKFR}}()
+#' (window \code{pruneWinKb} in kb). It must be named in the call.
+#' Default: \code{NA} (\code{\link{pruningSKFR}}()).
+#'
+#' @inherit ancestryInferencePCAKNN return references
+#'
+#' @details
+#' SKFR uses random starts drawn from the current random number generator;
+#' call \code{\link[base]{set.seed}}() before the function to get
+#' reproducible results.
+#'
+#' @examples
+#'
+#' ## Path to the demo 1KG GDS file is located in this package
+#' dataDir <- system.file("extdata", package="RAIDS")
+#'
+#' #################################################################
+#' ## The 1KG GDS file and the 1KG SNV Annotation GDS file
+#' ## need to be located in the same directory
+#' ## Note that the 1KG GDS file used for this example is a
+#' ## simplified version and CANNOT be used for any real analysis
+#' #################################################################
+#' path1KG <- file.path(dataDir, "tests")
+#'
+#' fileReferenceGDS <- file.path(path1KG, "ex1_good_small_1KG.gds")
+#' fileAnnotGDS <- file.path(path1KG, "ex1_good_small_1KG_Annot.gds")
+#'
+#' #################################################################
+#' ## The Sample SNP pileup files (one per sample) need
+#' ## to be located in the same directory.
+#' #################################################################
+#' demoProfileEx1 <- file.path(dataDir, "example", "snpPileup", "ex1.txt.gz")
+#'
+#' #################################################################
+#' ## The path where the Profile GDS Files (one per sample)
+#' ## will be created need to be specified.
+#' #################################################################
+#' pathProfileGDS <- file.path(tempdir(), "out.sel.tmp")
+#' if(!dir.exists(pathProfileGDS)){
+#'     dir.create(pathProfileGDS)
+#' }
+#' ####################################################################
+#' ## Fix seed to ensure reproducible results
+#' ####################################################################
+#' set.seed(3043)
+#'
+#' pRAIDS <- RAIDS:::RAIDSparam(profileFile=demoProfileEx1,
+#'     genoSource="snp-pileup",
+#'     pathProfileGDS=pathProfileGDS,
+#'     fileReferenceGDS=fileReferenceGDS,
+#'     fileReferenceAnnotGDS=fileAnnotGDS
+#'     )
+#'
+#' ## The arguments after pRAIDS are passed to pruningSKFR()
+#' res <- ancestryInferenceSelPCAKNN(pRAIDS=pRAIDS, s=500L, nInit=5L)
+#'
+#' res$Ancestry
+#'
+#' ## Same with a light LD pruning window of 0.5 cM (pruningSKFRcM())
+#' ## res <- ancestryInferenceSelPCAKNN(pRAIDS=pRAIDS, s=500L, nInit=5L,
+#' ##                                   pruneWinCM=0.5)
+#'
+#' unlink(file.path(pathProfileGDS, paste0(pedStudy(res$pRAIDS)$Name.ID[1], ".gds")) , force=TRUE)
+#' if (length(dir(pathProfileGDS)) == 0) {
+#' unlink(pathProfileGDS, recursive = TRUE)
+#' }
+#'
+#' @author Pascal Belleau, Astrid Deschênes and Alexander Krasnitz
+#' @encoding UTF-8
+#' @export
+ancestryInferenceSelPCAKNN <- function(pRAIDS=RAIDSparam(), ...,
+                                       pruneWinCM=NA_real_) {
+    pruningArgs <- list(...)
+    ## pruneWinCM is checked before any file is created
+    if (length(pruneWinCM) != 1 || !(is.na(pruneWinCM) ||
+            (is.numeric(pruneWinCM) && pruneWinCM > 0))) {
+        stop("pruneWinCM must be NA or a single positive number")
+    }
+    if (is.na(pruneWinCM)) {
+        pruningFUN <- function(p) do.call(pruningSKFR,
+                                          c(list(pRAIDS=p), pruningArgs))
+    } else {
+        pruningFUN <- function(p) do.call(pruningSKFRcM,
+                                          c(list(pRAIDS=p,
+                                                 pruneWinCM=pruneWinCM),
+                                            pruningArgs))
+    }
+    return(ancestryInferencePCAKNNCore(pRAIDS=pRAIDS, pruningFUN=pruningFUN))
+}
+
+
+#' @title Run most steps leading to the ancestry inference call based on PCA
+#' and KNN on a specific profile, using a given function to select the SNVs
+#'
+#' @description Internal function doing the work of
+#' \code{\link{ancestryInferencePCAKNN}}() and
+#' \code{\link{ancestryInferenceSelPCAKNN}}().
+#'
+#' @param pRAIDS a \code{RAIDSparam} an object with all the RAIDS
+#' parameters
+#'
+#' @param pruningFUN a \code{function} taking a \code{RAIDSparam} object
+#' and saving the selected SNVs in the Profile GDS file.
+#'
+#' @inherit ancestryInferencePCAKNN return
+#'
+#' @author Pascal Belleau, Astrid Deschênes and Alexander Krasnitz
+#' @encoding UTF-8
+#' @keywords internal
+ancestryInferencePCAKNNCore <- function(pRAIDS, pruningFUN) {
+
+    pRAIDS <- profileGenoSynthesisCore(pRAIDS=pRAIDS, pruningFUN=pruningFUN)
 
     ##########################
     ## Section ancestry
@@ -548,6 +682,34 @@ ancestryInferencePCAKNN <- function(pRAIDS=RAIDSparam()) {
 #' @encoding UTF-8
 #' @export
 profileGenoSynthesis <- function(pRAIDS) {
+    return(profileGenoSynthesisCore(pRAIDS=pRAIDS,
+                                    pruningFUN=pruningProfile2))
+}
+
+
+#' @title Create the gds file for the profile with the genotype and synthetic
+#' data, using a given function to select the SNVs
+#'
+#' @description Internal function doing the work of
+#' \code{\link{profileGenoSynthesis}}(). The selection of the SNVs used for
+#' the ancestry inference (the "pruned.study" node of the Profile GDS file)
+#' is done by \code{pruningFUN}.
+#'
+#' @param pRAIDS a \code{RAIDSparam} an object with all the RAIDS
+#' parameters
+#'
+#' @param pruningFUN a \code{function} taking a \code{RAIDSparam} object
+#' and saving the selected SNVs in the Profile GDS file, such as
+#' \code{\link{pruningProfile2}} or \code{\link{pruningSKFR}}.
+#'
+#' @return a \code{RAIDSparam} object with the updated parameters.
+#'
+#' @author Pascal Belleau, Astrid Deschênes and Alexander Krasnitz
+#' @importFrom gdsfmt openfn.gds closefn.gds
+#' @importFrom SNPRelate snpgdsOpen snpgdsClose
+#' @encoding UTF-8
+#' @keywords internal
+profileGenoSynthesisCore <- function(pRAIDS, pruningFUN) {
     # =RAIDSparam()
     profileBaseName <- basename(profileFile(pRAIDS))
     pathGeno <- dirname(profileFile(pRAIDS))
@@ -598,7 +760,7 @@ profileGenoSynthesis <- function(pRAIDS) {
     generateProfileGenoCall(pRAIDS)
 
     ## Pruning
-    pruningProfile2(pRAIDS)
+    pruningFUN(pRAIDS)
     ## add genotype structure for the pruning positions
     addGenotypeProfile(pRAIDS)
 

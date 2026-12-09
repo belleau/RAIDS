@@ -48,6 +48,8 @@
 #' }
 #'
 #' @return RAIDS
+#' @useDynLib RAIDS, .registration = TRUE
+#' @importFrom Rcpp sourceCpp
 #' @encoding UTF-8
 #' @keywords package
 #' @keywords internal 
