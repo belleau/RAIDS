@@ -76,14 +76,15 @@ generateProfileRawGDS2 <- function(pRAIDS) {
             keepPos <- read.gdsn(index.gdsn(gdsReference, "snp.KeepDefault"))
         }
 
-        if(genoSource(pRAIDS) == "bam"){
-            alDf <- read.gdsn(index.gdsn(gdsReference, "snp.allele"))[keepPos]
+        if(genoSource(pRAIDS) %in% c("bam", "bam2")){
+            ## alDf is already restricted to keepPos here, so its columns must
+            ## not be indexed by keepPos a second time
             alDf <- read.gdsn(index.gdsn(gdsReference, "snp.allele"))[keepPos]
             alDf <- matrix(unlist(strsplit(alDf,"\\/")),nrow=2)
             listPos(pRAIDS) <- data.frame(snp.chromosome = snpChromosome[keepPos],
                                          snp.position = read.gdsn(index.gdsn(gdsReference, "snp.position"))[keepPos],
-                                         REF = alDf[1,keepPos],
-                                         ALT = alDf[2, keepPos],
+                                         REF = alDf[1, ],
+                                         ALT = alDf[2, ],
                                          stringsAsFactors = FALSE
             )
 

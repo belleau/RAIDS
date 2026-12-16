@@ -368,7 +368,7 @@ test_that("create a RAIDSparam class with wrong name for genoSource parameter sh
 
     message <- paste0("'genoSource' slot must have one character ",
                 "string or NULL. The valid options are: \"VCF\", \"bam\", ",
-                "\"generic\", or \"snp-pileup\"")
+                "\"bam2\", \"generic\", or \"snp-pileup\"")
 
     expect_error(new("RAIDSparam", genoSource="CANADA"), message)
 })
@@ -377,7 +377,7 @@ test_that("create a RAIDSparam class with vector of strings for genoSource param
 
     message <- paste0("'genoSource' slot must have one character ",
                 "string or NULL. The valid options are: \"VCF\", \"bam\", ",
-                "\"generic\", or \"snp-pileup\"")
+                "\"bam2\", \"generic\", or \"snp-pileup\"")
 
     expect_error(new("RAIDSparam", genoSource=c("generic", "bam")), message)
 })

@@ -122,7 +122,14 @@ assigned: \code{seqlengths(Hsapiens)[seq_len(25)]}. Default: \code{NULL}.}
 
 \item{paramAncestry}{a \code{list} of parameters related to ancestry.
 The \code{list} should contain those three entries: \code{ScanBamParam},
-\code{PileupParam}, and \code{yieldSize}. If \code{NULL}, the default value
+\code{PileupParam}, and \code{yieldSize}.
+The \code{list} can also contain those optional entries, used when the
+'genoSource' slot is \code{"bam2"} and passed to \code{snp_pileup()}:
+\code{max_depth}, \code{min_base_quality}, \code{min_map_quality} and
+\code{min_read_counts}. When an optional entry is absent, the value
+reproducing \code{snp-pileup -d5000 -q15 -Q20 -r0} is used (5000, 20, 15
+and 0 respectively).
+If \code{NULL}, the default value
 \code{list(ScanBamParam=NULL, PileupParam=NULL, yieldSize=10000000)} will
 be assigned to the parameter. Default: \code{NULL}.}
 

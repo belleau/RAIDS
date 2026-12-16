@@ -55,7 +55,8 @@ Imports: S4Vectors,
     stringr,
     Rcpp
 LinkingTo: Rcpp
-Suggests: testthat,
+Suggests: snpPileupR,
+    testthat,
     knitr,
     rmarkdown,
     BiocStyle,

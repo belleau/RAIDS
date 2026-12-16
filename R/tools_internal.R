@@ -672,6 +672,135 @@ processPileupChrBin <- function(chr, resPileup, varDf, verbose) {
 #' @importFrom GenomicRanges seqnames start width
 #' @encoding UTF-8
 #' @keywords internal
+#' @title Read the nucleotide counts at the reference SNP positions from a
+#' BAM file with snpPileupR
+#'
+#' @description The \code{"bam2"} counterpart of \code{\link{readSNVBAM}}: the
+#' counts come from \code{snpPileupR::snp_pileup()}, which takes the SNP
+#' positions directly, instead of a full \code{Rsamtools} pileup that is then
+#' intersected with them. The returned \code{data.frame} has the same columns
+#' as \code{readSNVBAM()}, so the rest of the pipeline is unchanged.
+#'
+#' @param fileName a \code{character} string, the path to the BAM, CRAM or
+#' SAM file.
+#'
+#' @param varSelected a \code{data.frame} with the columns \code{chr},
+#' \code{start}, \code{REF} and \code{ALT}, the SNP positions retained in the
+#' Reference GDS file.
+#'
+#' @param offset a single \code{integer} added to the SNP position. As in
+#' \code{readSNVBAM()}, it is applied to the reference positions before the
+#' counting and removed from the positions reported back. Default: \code{0L}.
+#'
+#' @param paramSNVBAM a \code{list} of parameters. The entries
+#' \code{max_depth}, \code{min_base_quality}, \code{min_map_quality} and
+#' \code{min_read_counts} are passed to \code{snp_pileup()}; missing entries
+#' take the defaults below.
+#'
+#' @details The defaults reproduce the \code{snp-pileup} command line
+#' \code{snp-pileup -g -d5000 -q15 -Q20 -r0}: \code{max_depth=5000}
+#' (\code{-d5000}), \code{min_map_quality=15} (\code{-q15}),
+#' \code{min_base_quality=20} (\code{-Q20}) and \code{min_read_counts=0}
+#' (\code{-r0}, every position with a SNP is reported). The \code{-g} flag
+#' only gzips \code{snp-pileup}'s output file and has no counterpart here,
+#' the counts being returned in memory. The remaining \code{snp_pileup()}
+#' arguments keep their defaults, which match those of \code{snp-pileup}
+#' when the matching flag is absent: \code{pseudo_snps=0} (\code{-p}),
+#' \code{count_orphans=FALSE} (\code{-A}) and
+#' \code{ignore_overlaps=FALSE} (\code{-x}).
+#'
+#' @param verbose a \code{logical} indicating if messages should be printed.
+#' Default: \code{FALSE}.
+#'
+#' @return a \code{data.frame} with the columns \code{Chromosome} (an
+#' \code{integer}, without the \code{"chr"} prefix), \code{Position},
+#' \code{Ref}, \code{Alt}, \code{File1R}, \code{File1A}, \code{count},
+#' \code{A}, \code{C}, \code{G} and \code{T}.
+#'
+#' @author Pascal Belleau, Astrid Deschênes and Alexander Krasnitz
+#' @encoding UTF-8
+#' @keywords internal
+#' @noRd
+readSNVSnpPileup <- function(fileName, varSelected, offset=0L,
+                        paramSNVBAM=list(max_depth=5000L,
+                            min_base_quality=20L, min_map_quality=15L,
+                            min_read_counts=0L),
+                        verbose=FALSE) {
+
+    if(!requireNamespace("snpPileupR", quietly=TRUE)) {
+        stop("The \'bam2\' genoSource needs the \'snpPileupR\' package. ",
+                "Install it, or use the \'bam\' genoSource instead.")
+    }
+
+    getParam <- function(name, default) {
+        value <- paramSNVBAM[[name]]
+        if(is.null(value)) default else as.integer(value)
+    }
+
+    ## Note the offset is applied to the ref not the sequence, as in
+    ## readSNVBAM(): removed here and added back to the reported positions.
+    snps <- data.frame(chr=paste0("chr", varSelected$chr),
+                        pos=varSelected$start - offset,
+                        ref=varSelected$REF,
+                        alt=varSelected$ALT,
+                        stringsAsFactors=FALSE)
+
+    if(verbose) { message("readSNVSnpPileup start ", nrow(snps),
+                            " positions ", Sys.time()) }
+
+    ## equivalent to: snp-pileup -g -d5000 -q15 -Q20 -r0
+    res <- snpPileupR::snp_pileup(snps=snps, seq_files=fileName,
+                max_depth=getParam("max_depth", 5000L),
+                min_map_quality=getParam("min_map_quality", 15L),
+                min_base_quality=getParam("min_base_quality", 20L),
+                min_read_counts=getParam("min_read_counts", 0L))
+
+    if(verbose) { message("readSNVSnpPileup pileup done ", nrow(res),
+                            " rows ", Sys.time()) }
+
+    ## snp_pileup() returns a data.frame that is also classed as a tibble.
+    ## When the tibble package is attached, res[tmp, nuc] below gives a
+    ## one-column tibble rather than a vector, so res$File1R[tmp] <- ... turns
+    ## File1R into a list column, and generateProfileRawGDS2() then fails on
+    ## -1 * matSample[, "File1R"]. Drop the tibble class first.
+    res <- as.data.frame(res, stringsAsFactors=FALSE)
+
+    colOut <- c("Chromosome", "Position", "Ref", "Alt", "File1R", "File1A",
+                    "count", "A", "C", "G", "T")
+
+    if(nrow(res) == 0L) {
+        resSNP <- data.frame(matrix(nrow=0, ncol=length(colOut)))
+        colnames(resSNP) <- colOut
+        return(resSNP)
+    }
+
+    ## File1R and File1A are the counts of the reference and the alternative
+    ## nucleotide, selected the same way as in readSNVBAM()
+    res$File1R <- rep(0L, nrow(res))
+    res$File1A <- rep(0L, nrow(res))
+    for(nuc in c("A", "C", "G", "T")) {
+        tmp <- which(res$Ref == nuc)
+        if(length(tmp) > 0) { res$File1R[tmp] <- res[tmp, nuc] }
+        tmp <- which(res$Alt == nuc)
+        if(length(tmp) > 0) { res$File1A[tmp] <- res[tmp, nuc] }
+    }
+    ## DP already is A + C + G + T + ambiguous bases + deletions, which is
+    ## what readSNVPileupFile() builds as File1R + File1A + File1E + File1D
+    res$count <- res$DP
+
+    resSNP <- res[, colOut]
+    ## generateProfileRawGDS2() cbinds Chromosome with listPos$snp.chromosome
+    ## into a numeric matrix, so it must be an integer here
+    resSNP$Chromosome <- as.integer(gsub("chr", "",
+                                        as.character(resSNP$Chromosome)))
+    resSNP$Position <- resSNP$Position + offset
+
+    if(verbose) { message("readSNVSnpPileup format Done ", Sys.time()) }
+
+    return(resSNP)
+}
+
+
 readSNVBAM <- function(fileName, varSelected, offset=0L,
                         paramSNVBAM=list(ScanBamParam=NULL, PileupParam=NULL,
                             yieldSize=10000000), verbose=FALSE) {
@@ -1010,16 +1139,29 @@ dispatchParseReadCov <- function(pRAIDS){
         matSample <- readSNVVCF(profileFile(pRAIDS),
                                 profileName=pedStudy(pRAIDS)$Name.ID[1], posOffset(pRAIDS))
     } else if(genoSource(pRAIDS)== "bam"){
-        colnames(listPos(pRAIDS))[seq_len(2)] <- c("chr", "start")
+        ## rename on a local copy: assigning the renamed columns back into
+        ## the listPos slot fails its validity check, which requires
+        ## "snp.chromosome" and "snp.position"
+        varSel <- listPos(pRAIDS)
+        colnames(varSel)[seq_len(2)] <- c("chr", "start")
         matSample <- readSNVBAM(fileName=profileFile(pRAIDS),
-                                varSelected=listPos(pRAIDS), paramSNVBAM=paramAncestry(pRAIDS),
+                                varSelected=varSel, paramSNVBAM=paramAncestry(pRAIDS),
                                 posOffset(pRAIDS),
                                 verbose=verbose(pRAIDS))
-        # listPos <- do.call(rbind, listPos)
-        tmp <- listPos(pRAIDS)
-        colnames(tmp)[seq_len(2)] <- c("snp.chromosome", "snp.position")
-        listPos(pRAIDS) <- tmp
-        rm(tmp)
+        rm(varSel)
+
+    } else if(genoSource(pRAIDS) == "bam2"){
+        ## rename on a local copy: assigning the renamed columns back into
+        ## the listPos slot fails its validity check, which requires
+        ## "snp.chromosome" and "snp.position"
+        varSel <- listPos(pRAIDS)
+        colnames(varSel)[seq_len(2)] <- c("chr", "start")
+        matSample <- readSNVSnpPileup(fileName=profileFile(pRAIDS),
+                                varSelected=varSel,
+                                offset=posOffset(pRAIDS),
+                                paramSNVBAM=paramAncestry(pRAIDS),
+                                verbose=verbose(pRAIDS))
+        rm(varSel)
 
     }
     return(list(matProfile = matSample,

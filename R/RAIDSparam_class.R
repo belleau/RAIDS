@@ -87,6 +87,12 @@ setClassUnion("CharacterOrNULL", members = c("character", "NULL"))
 #' @slot paramAncestry a \code{list} of parameters related to ancestry. 
 #' The \code{list} should contain those three entries: \code{ScanBamParam}, 
 #' \code{PileupParam}, and \code{yieldSize}.  
+#' The \code{list} can also contain those optional entries, used when the
+#' 'genoSource' slot is \code{"bam2"} and passed to \code{snp_pileup()}:
+#' \code{max_depth}, \code{min_base_quality}, \code{min_map_quality} and
+#' \code{min_read_counts}. When an optional entry is absent, the value
+#' reproducing \code{snp-pileup -d5000 -q15 -Q20 -r0} is used (5000, 20, 15
+#' and 0 respectively).
 #' Default: \code{list(ScanBamParam=NULL, PileupParam=NULL, 
 #' yieldSize=10000000)}.
 #' 
@@ -464,10 +470,11 @@ setValidity("RAIDSparam",
       
         ## Validate the genoSource parameter 
         if (!is.null(object@genoSource) && !(length(object@genoSource) == 1 && 
-            object@genoSource %in% c("VCF", "bam", "generic", "snp-pileup"))) {
-            return(paste0("'genoSource' slot must have one character ", 
-                "string or NULL. The valid options are: \"VCF\", \"bam\", ", 
-                "\"generic\", or \"snp-pileup\"."))
+            object@genoSource %in% c("VCF", "bam", "bam2", "generic",
+                "snp-pileup"))) {
+            return(paste0("'genoSource' slot must have one character ",
+                "string or NULL. The valid options are: \"VCF\", \"bam\", ",
+                "\"bam2\", \"generic\", or \"snp-pileup\"."))
         }
       
         ## Validate thte blockTypeId parameter
@@ -490,12 +497,35 @@ setValidity("RAIDSparam",
         ## Validate the chrInfo parameter TODO
 
         ## Validate the paramAncestry parameter 
-        if (length(object@paramAncestry) != 3 || 
-                    !all(c("ScanBamParam", "PileupParam", "yieldSize") %in% 
-                        names(object@paramAncestry))) {
+        reqAncestry <- c("ScanBamParam", "PileupParam", "yieldSize")
+        ## optional pileup settings, used by the "bam2" genoSource
+        optAncestry <- c("max_depth", "min_base_quality", "min_map_quality", 
+                            "min_read_counts")
+        nameAncestry <- names(object@paramAncestry)
+        if (is.null(nameAncestry) || any(!nzchar(nameAncestry)) || 
+                    !all(reqAncestry %in% nameAncestry)) {
             return(paste0("'paramAncestry' slot must be a list with those ", 
                         "three entries: \"ScanBamParam\", \"PileupParam\", ", 
                         "and \"yieldSize\"."))
+        }
+        if (any(duplicated(nameAncestry))) {
+            return("'paramAncestry' slot must not have duplicated names.")
+        }
+        extraAncestry <- setdiff(nameAncestry, c(reqAncestry, optAncestry))
+        if (length(extraAncestry) > 0) {
+            return(paste0("'paramAncestry' slot only accepts those extra ", 
+                        "entries: \"max_depth\", \"min_base_quality\", ", 
+                        "\"min_map_quality\", and \"min_read_counts\". ", 
+                        "Not valid: \"", 
+                        paste0(extraAncestry, collapse="\", \""), "\"."))
+        }
+        for (nameCur in intersect(optAncestry, nameAncestry)) {
+            valueCur <- object@paramAncestry[[nameCur]]
+            if (!is.numeric(valueCur) || length(valueCur) == 0 || 
+                        any(is.na(valueCur)) || any(valueCur < 0)) {
+                return(paste0("'paramAncestry' slot entry \"", nameCur, 
+                            "\" must be a non-negative integer."))
+            }
         }
       
         ## Validate the profileFile parameter
@@ -510,7 +540,7 @@ setValidity("RAIDSparam",
                 return(paste0("'genoSource' slot must be coherent with the ", 
                     "'profileFile' slot. The 'genoSource' slot is currently ", 
                     "NULL."))
-            } else if (genoSourceVal == "bam" && 
+            } else if (genoSourceVal %in% c("bam", "bam2") &&
                     !stringr::str_detect(object@profileFile, ".bam$")) {
                 return(paste0("'profileFile' slot must have one character ", 
                     "string representing a file with extension '.bam' ", 
@@ -6812,7 +6842,14 @@ setMethod("verbose<-", "RAIDSparam", function(x, value) {
 #' 
 #' @param paramAncestry a \code{list} of parameters related to ancestry. 
 #' The \code{list} should contain those three entries: \code{ScanBamParam}, 
-#' \code{PileupParam}, and \code{yieldSize}. If \code{NULL}, the default value 
+#' \code{PileupParam}, and \code{yieldSize}. 
+#' The \code{list} can also contain those optional entries, used when the
+#' 'genoSource' slot is \code{"bam2"} and passed to \code{snp_pileup()}:
+#' \code{max_depth}, \code{min_base_quality}, \code{min_map_quality} and
+#' \code{min_read_counts}. When an optional entry is absent, the value
+#' reproducing \code{snp-pileup -d5000 -q15 -Q20 -r0} is used (5000, 20, 15
+#' and 0 respectively).
+#' If \code{NULL}, the default value 
 #' \code{list(ScanBamParam=NULL, PileupParam=NULL, yieldSize=10000000)} will 
 #' be assigned to the parameter. Default: \code{NULL}.
 #' 
