@@ -59,7 +59,10 @@ export(addGeneBlockRefAnnot)
 export(addGenotypeProfile)
 export(addRef2GDS1KG)
 export(addStudy1Kg)
+export(ancestryInferenceFromSynthesis)
 export(ancestryInferencePCAKNN)
+export(ancestryInferencePQDensityPCAKNN)
+export(ancestryInferencePQScorePCAKNN)
 export(ancestryInferenceSelPCAKNN)
 export(anchorId)
 export(batch)
@@ -130,8 +133,13 @@ export(prepPedSyntheticRef)
 export(prepSynthetic)
 export(profileFile)
 export(profileFileGeno)
+export(profileGenoCopyPrepared)
+export(profileGenoPrepare)
 export(profileGenoSynthesis)
+export(profileGenoSynthesisFromPrepared)
 export(pruningMethod)
+export(pruningPQDensity)
+export(pruningPQScore)
 export(pruningProfile2)
 export(pruningSKFR)
 export(pruningSKFRcM)
@@ -378,16 +386,21 @@ importFrom(rlang,
   arg_match
 )
 importFrom(stats,
+  complete.cases,
   dbinom,
+  kmeans,
   mad,
   median,
   pbinom,
   qbinom,
+  qchisq,
   quantile,
   rmultinom
 )
 importFrom(stringr,str_detect)
 importFrom(utils,
+  combn,
+  head,
   read.csv,
   read.csv2,
   read.delim,

@@ -2,6 +2,6 @@
 # Generator token: 10BE3573-1514-4C36-9D1C-5A225CD40393
 
 .skfrPruneCpp <- function(Z, chr, pos, ord, r2max, win, sorted) {
-    .Call('_RAIDS_skfrPruneCpp', PACKAGE = 'RAIDS', Z, chr, pos, ord, r2max, win, sorted)
+    .Call(`_RAIDS_skfrPruneCpp`, Z, chr, pos, ord, r2max, win, sorted)
 }
 

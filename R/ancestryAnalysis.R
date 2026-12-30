@@ -541,7 +541,75 @@ ancestryInferenceSelPCAKNN <- function(pRAIDS=RAIDSparam(), ...,
 #' @keywords internal
 ancestryInferencePCAKNNCore <- function(pRAIDS, pruningFUN) {
 
+    ## Stage 1 + 2: the Profile GDS file, the SNV selection and the
+    ## synthetic data set
     pRAIDS <- profileGenoSynthesisCore(pRAIDS=pRAIDS, pruningFUN=pruningFUN)
+
+    ## Stage 3: the ancestry call itself
+    return(ancestryInferenceFromSynthesis(pRAIDS=pRAIDS))
+}
+
+
+#' @title Call the ancestry of a profile whose synthetic data set is
+#' already built
+#'
+#' @description The function runs the last part of
+#' \code{\link{ancestryInferencePCAKNNCore}}(), the ancestry section alone: it
+#' runs the k-nearest neighbors analysis on the synthetic profiles, selects
+#' the (D, K) parameters and calls the ancestry of the profile. It does no SNV
+#' selection and creates no Profile GDS file: everything it reads must already
+#' be in place.
+#'
+#' Use it after \code{\link{profileGenoSynthesisFromPrepared}}(), so that a
+#' single Profile GDS file prepared by \code{\link{profileGenoPrepare}}() can
+#' be copied to several directories and each copy taken all the way to an
+#' ancestry call with its own \code{pruningFUN}:
+#'
+#' \preformatted{
+#'     pPrep <- profileGenoPrepare(pRAIDS)
+#'     p <- profileGenoCopyPrepared(pPrep, outDir)
+#'     p <- profileGenoSynthesisFromPrepared(p, pruningFUN=pruningSKFR)
+#'     res <- ancestryInferenceFromSynthesis(p)
+#' }
+#'
+#' @param pRAIDS a \code{RAIDSparam} an object with all the RAIDS parameters,
+#' as returned by \code{\link{profileGenoSynthesisFromPrepared}}() or by
+#' \code{\link{profileGenoSynthesis}}(). It must be one of those objects: the
+#' profile name and the synthetic reference profiles are taken from it and are
+#' not all stored in the Profile GDS file.
+#'
+#' @inherit ancestryInferencePCAKNN return
+#'
+#' @seealso \code{\link{profileGenoPrepare}},
+#' \code{\link{profileGenoCopyPrepared}} and
+#' \code{\link{profileGenoSynthesisFromPrepared}} for the stages that come
+#' before this one.
+#'
+#' @examples
+#'
+#' ## This function is the last stage of the split pipeline; see the
+#' ## Description section for the whole sequence. Given a pRAIDS object
+#' ## returned by profileGenoSynthesisFromPrepared():
+#' ##
+#' ##   res <- ancestryInferenceFromSynthesis(pRAIDS)
+#' ##   res$Ancestry
+#'
+#' print("See the Description section")
+#'
+#' @author Pascal Belleau, Astrid Deschênes and Alexander Krasnitz
+#' @encoding UTF-8
+#' @export
+ancestryInferenceFromSynthesis <- function(pRAIDS) {
+
+    if(is.null(syntheticRefDF(pRAIDS))) {
+        stop("The pRAIDS object has no synthetic reference profiles. Pass ",
+             "the object returned by profileGenoSynthesisFromPrepared() or ",
+             "by profileGenoSynthesis().\n")
+    }
+
+    ## The Profile GDS file must exist and carry the synthetic data
+    invisible(validateProfileGDSExist(pathProfile=pathProfileGDS(pRAIDS),
+                                      profile=pedStudy(pRAIDS)$Name.ID[1]))
 
     ##########################
     ## Section ancestry
@@ -710,15 +778,99 @@ profileGenoSynthesis <- function(pRAIDS) {
 #' @encoding UTF-8
 #' @keywords internal
 profileGenoSynthesisCore <- function(pRAIDS, pruningFUN) {
-    # =RAIDSparam()
+
+    ## Stage 1: everything that does not depend on pruningFUN
+    pRAIDS <- profileGenoPrepare(pRAIDS=pRAIDS)
+
+    ## Stage 2: pruning and everything downstream of it
+    pRAIDS <- profileGenoSynthesisFromPrepared(pRAIDS=pRAIDS,
+                                               pruningFUN=pruningFUN)
+
+    ## Successful
+    return(pRAIDS)
+}
+
+
+#' @title Create the Profile GDS file up to, but not including, the SNV
+#' selection
+#'
+#' @description The function runs the first half of
+#' \code{\link{profileGenoSynthesisCore}}(): it names the profile, selects the
+#' reference profiles used for the synthetic data set, creates the Profile GDS
+#' file with the "Ref.count", "Alt.count" and "Total.count" nodes and calls
+#' the genotypes. It stops just before the SNV selection, so the resulting
+#' Profile GDS file is independent of any \code{pruningFUN}.
+#'
+#' The Profile GDS file produced here can be copied to several directories and
+#' each copy passed to \code{\link{profileGenoSynthesisFromPrepared}}() with a
+#' different \code{pruningFUN}. Every SNV-selection method then starts from
+#' byte-identical read counts, genotype calls and synthetic reference
+#' profiles, so the comparison between the methods is not confounded by the
+#' read-count parsing or by a different random draw of the synthetic
+#' references.
+#'
+#' @param pRAIDS a \code{RAIDSparam} an object with all the RAIDS
+#' parameters
+#'
+#' @return a \code{RAIDSparam} object with the updated parameters. It must be
+#' passed on to \code{\link{profileGenoSynthesisFromPrepared}}(): it carries
+#' the profile name and the selected synthetic reference profiles, which are
+#' not stored in the Profile GDS file at this stage.
+#'
+#' @seealso \code{\link{profileGenoSynthesisFromPrepared}} for the second
+#' half, and \code{\link{profileGenoCopyPrepared}} for copying the prepared
+#' Profile GDS file to another directory.
+#'
+#' @examples
+#'
+#' ## Path to the demo 1KG GDS file is located in this package
+#' dataDir <- system.file("extdata", package="RAIDS")
+#' path1KG <- file.path(dataDir, "tests")
+#'
+#' fileReferenceGDS <- file.path(path1KG, "ex1_good_small_1KG.gds")
+#' fileAnnotGDS <- file.path(path1KG, "ex1_good_small_1KG_Annot.gds")
+#'
+#' demoProfileEx1 <- file.path(dataDir, "example", "snpPileup", "ex1.txt.gz")
+#'
+#' pathProfileGDS <- file.path(tempdir(), "prep.tmp")
+#' if(!dir.exists(pathProfileGDS)){
+#'     dir.create(pathProfileGDS)
+#' }
+#'
+#' ####################################################################
+#' ## Fix seed to ensure reproducible results
+#' ####################################################################
+#' set.seed(3043)
+#'
+#' pRAIDS <- RAIDSparam(profileFile=demoProfileEx1,
+#'     genoSource="snp-pileup",
+#'     pathProfileGDS=pathProfileGDS,
+#'     fileReferenceGDS=fileReferenceGDS,
+#'     fileReferenceAnnotGDS=fileAnnotGDS
+#'     )
+#'
+#' ## The common Profile GDS file, with no SNV selection done yet
+#' pRAIDS <- profileGenoPrepare(pRAIDS=pRAIDS)
+#'
+#' unlink(file.path(pathProfileGDS,
+#'     paste0(pedStudy(pRAIDS)$Name.ID[1], ".gds")), force=TRUE)
+#' if (length(dir(pathProfileGDS)) == 0) {
+#'     unlink(pathProfileGDS, recursive = TRUE)
+#' }
+#'
+#' @author Pascal Belleau, Astrid Deschênes and Alexander Krasnitz
+#' @encoding UTF-8
+#' @export
+profileGenoPrepare <- function(pRAIDS) {
+
     profileBaseName <- basename(profileFile(pRAIDS))
     pathGeno <- dirname(profileFile(pRAIDS))
 
-    if(is.null(studyType(pRAIDS)) || !(studyType(pRAIDS) %in% c("LD", "GeneAware"))){
-        stop("The study must be specify as LD or GeneAware in the studyType or paramRAIDS.\n")
+    if(is.null(studyType(pRAIDS)) ||
+       !(studyType(pRAIDS) %in% c("LD", "GeneAware"))){
+        stop("The study must be specify as LD or GeneAware in the ",
+             "studyType or paramRAIDS.\n")
     }
-
-
 
     profileName <- gsub("\\.gz$", "", profileBaseName, ignore.case = TRUE)
     for(extCur in c( "\\.vcf$", "\\.txt$", "\\.bam", "\\.tsv", "\\.csv")){
@@ -732,9 +884,10 @@ profileGenoSynthesisCore <- function(pRAIDS, pruningFUN) {
 
     pedStudy(pRAIDS) <- tmp
 
-
-    if(file.exists(file.path(pathProfileGDS(pRAIDS), paste0(pedStudy(pRAIDS)$Name.ID[1], ".gds")))){
-        stop(paste0("The gds file for ", pedStudy(pRAIDS)$Name.ID[1], " already exist."))
+    if(file.exists(file.path(pathProfileGDS(pRAIDS),
+                             paste0(pedStudy(pRAIDS)$Name.ID[1], ".gds")))){
+        stop(paste0("The gds file for ", pedStudy(pRAIDS)$Name.ID[1],
+                    " already exist."))
     }
 
     ## Generate the synthetic dataset if not included
@@ -742,9 +895,6 @@ profileGenoSynthesisCore <- function(pRAIDS, pruningFUN) {
         syntheticRefDF(pRAIDS) <- selectForSynthetic(pRAIDS = pRAIDS,
                                                     nbProfiles=30L)
     }
-
-
-
 
     ##########################
     ## Create profile section
@@ -759,22 +909,162 @@ profileGenoSynthesisCore <- function(pRAIDS, pruningFUN) {
     ## Call the genotype from Ref.count and Alt.count
     generateProfileGenoCall(pRAIDS)
 
+    ## Successful
+    return(pRAIDS)
+}
+
+
+#' @title Copy a prepared Profile GDS file to another directory
+#'
+#' @description The function copies the Profile GDS file created by
+#' \code{\link{profileGenoPrepare}}() into another directory and returns a
+#' \code{RAIDSparam} object pointing at the copy. Every other parameter,
+#' including the profile name and the selected synthetic reference profiles,
+#' is carried over unchanged, so each copy runs its own SNV selection on
+#' exactly the same input.
+#'
+#' The function refuses to overwrite an existing Profile GDS file in the
+#' destination directory.
+#'
+#' @param pRAIDS a \code{RAIDSparam} object as returned by
+#' \code{\link{profileGenoPrepare}}()
+#'
+#' @param pathProfileGDS a \code{character} string, the directory the Profile
+#' GDS file is copied to. The directory is created when it does not exist.
+#'
+#' @return a \code{RAIDSparam} object whose \code{pathProfileGDS} is the
+#' destination directory.
+#'
+#' @seealso \code{\link{profileGenoPrepare}} and
+#' \code{\link{profileGenoSynthesisFromPrepared}}.
+#'
+#' @examples
+#'
+#' ## See the examples of profileGenoPrepare() for how the prepared
+#' ## Profile GDS file is created. Given such a pRAIDS object:
+#' ##
+#' ##   pRAIDSb <- profileGenoCopyPrepared(pRAIDS, file.path(tempdir(), "b"))
+#' ##   pRAIDSb <- profileGenoSynthesisFromPrepared(pRAIDSb, pruningSKFR)
+#'
+#' print("See the Description section")
+#'
+#' @author Pascal Belleau, Astrid Deschênes and Alexander Krasnitz
+#' @encoding UTF-8
+#' @export
+profileGenoCopyPrepared <- function(pRAIDS, pathProfileGDS) {
+
+    if(!is.character(pathProfileGDS) || length(pathProfileGDS) != 1L) {
+        stop("The pathProfileGDS must be a single character string.\n")
+    }
+
+    profileName <- pedStudy(pRAIDS)$Name.ID[1]
+    fileFrom <- file.path(pathProfileGDS(pRAIDS),
+                          paste0(profileName, ".gds"))
+    if(!file.exists(fileFrom)) {
+        stop(paste0("The prepared Profile GDS file ", fileFrom,
+                    " doesn't exists.\n"))
+    }
+
+    if(!dir.exists(pathProfileGDS)) {
+        dir.create(pathProfileGDS, recursive=TRUE)
+    }
+
+    fileTo <- file.path(pathProfileGDS, paste0(profileName, ".gds"))
+    if(file.exists(fileTo)) {
+        stop(paste0("The gds file ", fileTo, " already exist.\n"))
+    }
+
+    if(!file.copy(from=fileFrom, to=fileTo, overwrite=FALSE)) {
+        stop(paste0("The copy of ", fileFrom, " to ", fileTo, " failed.\n"))
+    }
+
+    pathProfileGDS(pRAIDS) <- pathProfileGDS
+
+    return(pRAIDS)
+}
+
+
+#' @title Select the SNVs and build the synthetic data in a prepared
+#' Profile GDS file
+#'
+#' @description The function runs the second half of
+#' \code{\link{profileGenoSynthesisCore}}(), starting at the SNV selection: it
+#' calls \code{pruningFUN}, adds the genotype structure for the selected SNVs,
+#' estimates the allelic fraction and generates the synthetic profiles.
+#'
+#' The Profile GDS file must have been created by
+#' \code{\link{profileGenoPrepare}}() and must not have been pruned already.
+#'
+#' @param pRAIDS a \code{RAIDSparam} an object with all the RAIDS parameters,
+#' as returned by \code{\link{profileGenoPrepare}}() or by
+#' \code{\link{profileGenoCopyPrepared}}(). It must be one of those objects:
+#' the profile name and the selected synthetic reference profiles are taken
+#' from it and are not stored in the Profile GDS file.
+#'
+#' @param pruningFUN a \code{function} taking a \code{RAIDSparam} object
+#' and saving the selected SNVs in the Profile GDS file, such as
+#' \code{\link{pruningProfile2}}, \code{\link{pruningSKFR}} or
+#' \code{\link{pruningPQScore}}.
+#'
+#' @return a \code{RAIDSparam} object with the updated parameters.
+#'
+#' @seealso \code{\link{profileGenoPrepare}} for the first half.
+#'
+#' @examples
+#'
+#' ## See the examples of profileGenoPrepare() for how the prepared
+#' ## Profile GDS file is created. Given such a pRAIDS object:
+#' ##
+#' ##   pRAIDS <- profileGenoSynthesisFromPrepared(pRAIDS, pruningProfile2)
+#'
+#' print("See the Description section")
+#'
+#' @author Pascal Belleau, Astrid Deschênes and Alexander Krasnitz
+#' @importFrom gdsfmt openfn.gds closefn.gds ls.gdsn
+#' @importFrom SNPRelate snpgdsOpen snpgdsClose
+#' @encoding UTF-8
+#' @export
+profileGenoSynthesisFromPrepared <- function(pRAIDS, pruningFUN) {
+
+    if(is.null(studyType(pRAIDS)) ||
+       !(studyType(pRAIDS) %in% c("LD", "GeneAware"))){
+        stop("The study must be specify as LD or GeneAware in the ",
+             "studyType or paramRAIDS.\n")
+    }
+
+    if(is.null(syntheticRefDF(pRAIDS))) {
+        stop("The pRAIDS object has no synthetic reference profiles. Pass ",
+             "the object returned by profileGenoPrepare() or by ",
+             "profileGenoCopyPrepared().\n")
+    }
+
+    ## Profile GDS file name
+    fileProfileGDS <-  validateProfileGDSExist(
+        pathProfile=pathProfileGDS(pRAIDS),
+        profile=pedStudy(pRAIDS)$Name.ID[1])
+
+    ## The Profile GDS file must be a prepared one, not an already pruned one
+    gdsCheck <- openfn.gds(fileProfileGDS, readonly=TRUE)
+    nodeList <- ls.gdsn(gdsCheck)
+    closefn.gds(gdsCheck)
+    if(!all(c("Ref.count", "Alt.count", "Total.count") %in% nodeList)) {
+        stop(paste0("The file ", fileProfileGDS, " is not a prepared ",
+                    "Profile GDS file. Create it with profileGenoPrepare().\n"))
+    }
+    if("pruned.study" %in% nodeList) {
+        stop(paste0("The file ", fileProfileGDS, " has already been pruned.\n"))
+    }
+
     ## Pruning
     pruningFUN(pRAIDS)
     ## add genotype structure for the pruning positions
     addGenotypeProfile(pRAIDS)
-
-
-
 
     ##########################
     ## Section allelic fraction
     ##########################
 
     studyTypeLeg <- ifelse(studyType(pRAIDS) == "LD", "DNA", "RNA")
-    ## Profile GDS file name
-    fileProfileGDS <-  validateProfileGDSExist(pathProfile=pathProfileGDS(pRAIDS),
-                                               profile=pedStudy(pRAIDS)$Name.ID[1])
     ## Open Profile GDS file
     gdsProfile <- snpgdsOpen(fileProfileGDS, readonly=FALSE)
 
@@ -802,9 +1092,7 @@ profileGenoSynthesisCore <- function(pRAIDS, pruningFUN) {
         message("syntheticGeno start ", Sys.time())
     }
 
-
     resG <-syntheticGeno2(pRAIDS)
-
 
     ## Successful
     return(pRAIDS)
